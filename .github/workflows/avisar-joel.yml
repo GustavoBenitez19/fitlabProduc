@@ -1,0 +1,43 @@
+# Cuando se sube un build nuevo, le avisa por correo a Joel para que sincronice su fork.
+# Secretos del repositorio: RESEND_API_KEY y CORREO_JOEL.
+name: Avisar a Joel
+
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', 'assets/**', 'favicon.png', 'vercel.json']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  correo:
+    # En el fork no corre
+    if: github.repository == 'GustavoBenitez19/fitlabProduc'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Enviar el correo
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          CORREO_JOEL: ${{ secrets.CORREO_JOEL }}
+        run: |
+          if [ -z "$RESEND_API_KEY" ] || [ -z "$CORREO_JOEL" ]; then
+            echo "::error::Faltan los secretos RESEND_API_KEY o CORREO_JOEL"
+            exit 1
+          fi
+          python3 .github/scripts/aviso.py > "$RUNNER_TEMP/correo.json"
+          codigo=$(curl -sS --max-time 30 -o "$RUNNER_TEMP/respuesta.json" -w '%{http_code}' \
+            -X POST https://api.resend.com/emails \
+            -H "Authorization: Bearer $RESEND_API_KEY" \
+            -H 'Content-Type: application/json' \
+            --data @"$RUNNER_TEMP/correo.json")
+          if [ "$codigo" != 200 ]; then
+            echo "::error::Resend respondió $codigo ($(jq -r '.name // "sin detalle"' "$RUNNER_TEMP/respuesta.json" 2>/dev/null))"
+            exit 1
+          fi
+          echo "Correo enviado"
